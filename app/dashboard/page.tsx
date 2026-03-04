@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
+import { PieChart, Pie, Cell, LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, Legend } from 'recharts';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8081';
 
@@ -45,6 +46,11 @@ interface Application {
   createdAt: string;
 }
 
+interface DailyView {
+  date: string;
+  views: number;
+}
+
 async function fetchJobs(): Promise<Job[]> {
   const res = await fetch(`${API_BASE}/api/admin/jobs`, {
     headers: { 'Authorization': getAuthHeader() },
@@ -69,25 +75,38 @@ async function fetchApplications(): Promise<Application[]> {
   return res.json();
 }
 
+async function fetchDailyViews(): Promise<DailyView[]> {
+  const res = await fetch(`${API_BASE}/api/admin/stats/daily`, {
+    headers: { 'Authorization': getAuthHeader() },
+  });
+  if (!res.ok) return [];
+  return res.json();
+}
+
+const COLORS = ['#9333ea', '#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#06b6d4', '#ec4899'];
+
 export default function Dashboard() {
   const router = useRouter();
   const [jobs, setJobs] = useState<Job[]>([]);
   const [stats, setStats] = useState<JobViewStats[]>([]);
   const [applications, setApplications] = useState<Application[]>([]);
+  const [dailyViews, setDailyViews] = useState<DailyView[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<'overview' | 'jobs' | 'applications'>('overview');
   const [expandedApp, setExpandedApp] = useState<number | null>(null);
 
   const loadData = useCallback(async () => {
     try {
-      const [jobsData, statsData, appsData] = await Promise.all([
+      const [jobsData, statsData, appsData, dailyData] = await Promise.all([
         fetchJobs(),
         fetchViewStats(),
         fetchApplications(),
+        fetchDailyViews(),
       ]);
       setJobs(jobsData);
       setStats(statsData);
       setApplications(appsData);
+      setDailyViews(dailyData);
     } catch (err) {
       console.error('Failed to load data:', err);
     } finally {
@@ -112,6 +131,13 @@ export default function Dashboard() {
   const totalViews = stats.reduce((sum, s) => sum + s.totalViews, 0);
   const totalApps = applications.length;
   const uniqueVisitors = stats.reduce((sum, s) => sum + s.uniqueIPs, 0);
+
+  // Pie chart data
+  const pieData = stats.map((stat, index) => ({
+    name: stat.jobTitle.length > 10 ? stat.jobTitle.slice(0, 10) + '...' : stat.jobTitle,
+    value: stat.totalViews,
+    color: COLORS[index % COLORS.length],
+  })).sort((a, b) => b.value - a.value).slice(0, 8);
 
   if (loading) {
     return (
@@ -179,6 +205,66 @@ export default function Dashboard() {
               <div className="bg-gray-800 rounded-lg border border-gray-700 p-4">
                 <p className="text-gray-400 text-sm">总投递</p>
                 <p className="text-2xl font-bold text-white mt-1">{totalApps}</p>
+              </div>
+            </div>
+
+            {/* Charts */}
+            <div className="grid grid-cols-2 gap-6">
+              {/* Pie Chart */}
+              <div className="bg-gray-800 rounded-lg border border-gray-700 p-4">
+                <h2 className="text-white font-medium mb-4">职位浏览占比</h2>
+                {pieData.length > 0 ? (
+                  <ResponsiveContainer width="100%" height={300}>
+                    <PieChart>
+                      <Pie
+                        data={pieData}
+                        cx="50%"
+                        cy="50%"
+                        innerRadius={60}
+                        outerRadius={100}
+                        paddingAngle={2}
+                        dataKey="value"
+                        label={({ name, percent }) => `${name} ${((percent || 0) * 100).toFixed(0)}%`}
+                        labelLine={false}
+                      >
+                        {pieData.map((entry, index) => (
+                          <Cell key={`cell-${index}`} fill={entry.color} />
+                        ))}
+                      </Pie>
+                      <Tooltip
+                        contentStyle={{ backgroundColor: '#1f2937', border: '1px solid #374151', borderRadius: '8px' }}
+                        labelStyle={{ color: '#fff' }}
+                      />
+                      <Legend />
+                    </PieChart>
+                  </ResponsiveContainer>
+                ) : (
+                  <div className="h-[300px] flex items-center justify-center text-gray-500">
+                    暂无数据
+                  </div>
+                )}
+              </div>
+
+              {/* Line Chart */}
+              <div className="bg-gray-800 rounded-lg border border-gray-700 p-4">
+                <h2 className="text-white font-medium mb-4">浏览趋势 (近7天)</h2>
+                {dailyViews.length > 0 ? (
+                  <ResponsiveContainer width="100%" height={300}>
+                    <LineChart data={dailyViews}>
+                      <XAxis dataKey="date" stroke="#6b7280" fontSize={12} />
+                      <YAxis stroke="#6b7280" fontSize={12} />
+                      <Tooltip
+                        contentStyle={{ backgroundColor: '#1f2937', border: '1px solid #374151', borderRadius: '8px' }}
+                        labelStyle={{ color: '#fff' }}
+                      />
+                      <Line type="monotone" dataKey="views" stroke="#9333ea" strokeWidth={2} dot={{ fill: '#9333ea' }} />
+                    </LineChart>
+                  </ResponsiveContainer>
+                ) : (
+                  <div className="h-[300px] flex items-center justify-center text-gray-500">
+                    暂无数据
+                  </div>
+                )}
               </div>
             </div>
 
